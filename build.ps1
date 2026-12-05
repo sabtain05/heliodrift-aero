@@ -1,8 +1,13 @@
 param(
-    [string]$RaylibWebDir = "C:\raylib\src"
+    [string]$RaylibWebDir = "C:\raylib-web\src",
+    [string]$EmsdkDir = "C:\emsdk"
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not (Get-Command emcc -ErrorAction SilentlyContinue)) {
+    & "$EmsdkDir\emsdk_env.ps1"
+}
 
 New-Item -ItemType Directory -Force -Path "dist" | Out-Null
 Copy-Item -Force "web\styles.css" "dist\styles.css"
