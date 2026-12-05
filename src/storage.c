@@ -60,7 +60,9 @@ EM_JS(int, js_get_touch_steer, (void), {
 
 #endif
 
+#if !defined(PLATFORM_WEB)
 static int localBestScore = 0;
+#endif
 
 int StorageLoadBestScore(void) {
 #if defined(PLATFORM_WEB)
