@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>HELIODRIFT</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@600;700&family=Outfit:wght@700;800&family=Roboto+Mono:wght@700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <canvas id="canvas" oncontextmenu="event.preventDefault()" tabindex="-1"></canvas>
+
+    <div class="touch-zones">
+        <div class="touch-zone" id="touchLeft"></div>
+        <div class="touch-zone" id="touchRight"></div>
+    </div>
+
+    <div class="hud-top">
+        <div class="card">
+            <div class="metric-label">Score</div>
+            <div class="metric-row">
+                <div class="metric-value" id="hudScore">0</div>
+                <div class="badge-mult" id="hudMult">1x</div>
+            </div>
+        </div>
+        <div class="card" style="text-align:right;">
+            <div class="metric-label" id="hudBestLabel">Best 0</div>
+            <div class="metric-value" id="hudSpeed">0 KM/H</div>
+        </div>
+    </div>
+
+    <div class="overlay" id="overlay">
+        <div class="panel">
+            <div class="title" id="overlayTitle">HELIODRIFT</div>
+            <div class="subtitle" id="overlaySub">360° gravity-shift sky runner. Graze coral barriers to stack 8x multipliers and outrun your ghost.</div>
+            <button class="cta-btn" id="startBtn">LAUNCH RUN</button>
+            <div class="controls-hint">A / D or Arrow Keys to 360° Wall-Ride • Space to Instant Restart</div>
+        </div>
+    </div>
+
+    <script>
+        (function () {
+            var pendingAction = 0;
+            var touchSteer = 0;
+            var elScore = document.getElementById("hudScore");
+            var elMult = document.getElementById("hudMult");
+            var elSpeed = document.getElementById("hudSpeed");
+            var elBest = document.getElementById("hudBestLabel");
+            var elOverlay = document.getElementById("overlay");
+            var elTitle = document.getElementById("overlayTitle");
+            var elSub = document.getElementById("overlaySub");
+            var elBtn = document.getElementById("startBtn");
+
+            elBtn.addEventListener("click", function () {
+                pendingAction = 1;
+            });
+
+            var leftZone = document.getElementById("touchLeft");
+            var rightZone = document.getElementById("touchRight");
+            leftZone.addEventListener("pointerdown", function () { touchSteer = -1; });
+            rightZone.addEventListener("pointerdown", function () { touchSteer = 1; });
+            window.addEventListener("pointerup", function () { touchSteer = 0; });
+            window.addEventListener("pointercancel", function () { touchSteer = 0; });
+
+            window.HelioHUD = {
+                update: function (score, best, mult, kmh, state, flash, hasGhost) {
+                    elScore.textContent = score.toLocaleString();
+                    elSpeed.textContent = kmh + " KM/H";
+                    elBest.textContent = "BEST " + best.toLocaleString() + (hasGhost ? " • GHOST ON" : "");
+                    elMult.textContent = mult + "x";
+                    if (mult >= 2 || flash === 1) {
+                        elMult.classList.add("hot");
+                    } else {
+                        elMult.classList.remove("hot");
+                    }
+
+                    if (state === 1) {
+                        elOverlay.classList.add("hidden");
+                    } else {
+                        elOverlay.classList.remove("hidden");
+                        if (state === 0) {
+                            elTitle.textContent = "HELIODRIFT";
+                            elBtn.textContent = "LAUNCH RUN";
+                        } else {
+                            elTitle.textContent = "SHATTERED";
+                            elSub.textContent = "Score: " + score.toLocaleString() + " • Best: " + best.toLocaleString();
+                            elBtn.textContent = "INSTANT RESTART";
+                        }
+                    }
+                },
+                pollAction: function () {
+                    var a = pendingAction;
+                    pendingAction = 0;
+                    return a;
+                },
+                getSteer: function () {
+                    return touchSteer;
+                }
+            };
+        })();
+
+        var Module = {
+            canvas: document.getElementById("canvas")
+        };
+    </script>
+    {{{ SCRIPT }}}
+</body>
+</html>
