@@ -1,6 +1,6 @@
 # HELIODRIFT
 
-A 60 FPS 3D gravity-shift sky runner compiled from C and raylib to WebAssembly via Emscripten
+A 60 FPS 3D gravity-shift sky runner compiled from C and raylib to WebAssembly via Emscripten.
 
 ## Features
 
