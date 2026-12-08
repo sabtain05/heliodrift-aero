@@ -5,8 +5,7 @@
 
 typedef struct {
     Shader solarShader;
-    Shader bloomShader;
-    RenderTexture2D sceneTarget;
+    bool useSolarShader;
     Model cubeModel;
     Model shipBody;
     Model shipWing;
@@ -14,11 +13,6 @@ typedef struct {
     int locCamPos;
     int locFogColor;
     int locTime;
-    int locBloomRes;
-    int locBloomBoost;
-    int locBloomFlash;
-    int targetW;
-    int targetH;
 } GameRenderer;
 
 GameRenderer RendererInit(void);
