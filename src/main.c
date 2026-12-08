@@ -7,6 +7,16 @@
 
 #if defined(PLATFORM_WEB)
 #include <emscripten/emscripten.h>
+
+EM_JS(int, js_get_backing_width, (void), {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    return Math.floor(window.innerWidth * dpr);
+});
+
+EM_JS(int, js_get_backing_height, (void), {
+    var dpr = Math.min(window.devicePixelRatio || 1, 2);
+    return Math.floor(window.innerHeight * dpr);
+});
 #endif
 
 static GameWorld gWorld;
@@ -14,6 +24,14 @@ static GameRenderer gRenderer;
 static AudioBank gAudio;
 
 static void UpdateDrawFrame(void) {
+#if defined(PLATFORM_WEB)
+    int targetW = js_get_backing_width();
+    int targetH = js_get_backing_height();
+    if (targetW > 0 && targetH > 0 && (targetW != GetScreenWidth() || targetH != GetScreenHeight())) {
+        SetWindowSize(targetW, targetH);
+    }
+#endif
+
     RendererResizeIfNeeded(&gRenderer);
     GameUpdate(&gWorld, &gAudio, GetFrameTime());
     RendererDraw(&gRenderer, &gWorld);
