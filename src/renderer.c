@@ -32,46 +32,34 @@ static float SampleGhostAngle(const GameWorld *world, float queryZ, bool *valid)
 GameRenderer RendererInit(void) {
     GameRenderer r = { 0 };
     r.solarShader = LoadShader("assets/shaders/solar_aero.vs", "assets/shaders/solar_aero.fs");
-    r.bloomShader = LoadShader(0, "assets/shaders/bloom.fs");
-
-    r.locSunDir = GetShaderLocation(r.solarShader, "uSunDir");
-    r.locCamPos = GetShaderLocation(r.solarShader, "uCameraPos");
-    r.locFogColor = GetShaderLocation(r.solarShader, "uFogColor");
-    r.locTime = GetShaderLocation(r.solarShader, "uTime");
-
-    r.locBloomRes = GetShaderLocation(r.bloomShader, "uResolution");
-    r.locBloomBoost = GetShaderLocation(r.bloomShader, "uBoost");
-    r.locBloomFlash = GetShaderLocation(r.bloomShader, "uFlash");
-
-    Vector3 sunDir = Vector3Normalize((Vector3){ 0.45f, 0.85f, 0.35f });
-    SetShaderValue(r.solarShader, r.locSunDir, &sunDir, SHADER_UNIFORM_VEC3);
-
-    Vector3 fogCol = { 0.82f, 0.91f, 0.96f };
-    SetShaderValue(r.solarShader, r.locFogColor, &fogCol, SHADER_UNIFORM_VEC3);
+    r.useSolarShader = (r.solarShader.id > 0);
 
     r.cubeModel = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
     r.shipBody = LoadModelFromMesh(GenMeshCube(0.62f, 0.24f, 1.75f));
     r.shipWing = LoadModelFromMesh(GenMeshCube(1.65f, 0.09f, 0.62f));
 
-    r.cubeModel.materials[0].shader = r.solarShader;
-    r.shipBody.materials[0].shader = r.solarShader;
-    r.shipWing.materials[0].shader = r.solarShader;
+    if (r.useSolarShader) {
+        r.locSunDir = GetShaderLocation(r.solarShader, "uSunDir");
+        r.locCamPos = GetShaderLocation(r.solarShader, "uCameraPos");
+        r.locFogColor = GetShaderLocation(r.solarShader, "uFogColor");
+        r.locTime = GetShaderLocation(r.solarShader, "uTime");
 
-    r.targetW = GetScreenWidth();
-    r.targetH = GetScreenHeight();
-    r.sceneTarget = LoadRenderTexture(r.targetW, r.targetH);
+        Vector3 sunDir = Vector3Normalize((Vector3){ 0.45f, 0.85f, 0.35f });
+        SetShaderValue(r.solarShader, r.locSunDir, &sunDir, SHADER_UNIFORM_VEC3);
+
+        Vector3 fogCol = { 0.82f, 0.91f, 0.96f };
+        SetShaderValue(r.solarShader, r.locFogColor, &fogCol, SHADER_UNIFORM_VEC3);
+
+        r.cubeModel.materials[0].shader = r.solarShader;
+        r.shipBody.materials[0].shader = r.solarShader;
+        r.shipWing.materials[0].shader = r.solarShader;
+    }
+
     return r;
 }
 
 void RendererResizeIfNeeded(GameRenderer *r) {
-    int w = GetScreenWidth();
-    int h = GetScreenHeight();
-    if (w > 0 && h > 0 && (w != r->targetW || h != r->targetH)) {
-        UnloadRenderTexture(r->sceneTarget);
-        r->targetW = w;
-        r->targetH = h;
-        r->sceneTarget = LoadRenderTexture(w, h);
-    }
+    (void)r;
 }
 
 static void DrawTrack(const GameRenderer *r, const GameWorld *world) {
@@ -113,6 +101,8 @@ static void DrawCraft(const GameRenderer *r, float angle, float z, float bank, C
 }
 
 void RendererDraw(GameRenderer *r, const GameWorld *world) {
+    int w = GetScreenWidth();
+    int h = GetScreenHeight();
     float speedRatio = Clamp((world->speed - PLAYER_BASE_SPEED) / (PLAYER_MAX_SPEED - PLAYER_BASE_SPEED), 0.0f, 1.0f);
     float fov = 66.0f + speedRatio * 20.0f + (world->boostTimer > 0.0f ? 7.5f : 0.0f);
 
@@ -141,11 +131,14 @@ void RendererDraw(GameRenderer *r, const GameWorld *world) {
     cam.fovy = fov;
     cam.projection = CAMERA_PERSPECTIVE;
 
-    SetShaderValue(r->solarShader, r->locCamPos, &cam.position, SHADER_UNIFORM_VEC3);
-    SetShaderValue(r->solarShader, r->locTime, &world->elapsed, SHADER_UNIFORM_FLOAT);
+    if (r->useSolarShader) {
+        SetShaderValue(r->solarShader, r->locCamPos, &cam.position, SHADER_UNIFORM_VEC3);
+        SetShaderValue(r->solarShader, r->locTime, &world->elapsed, SHADER_UNIFORM_FLOAT);
+    }
 
-    BeginTextureMode(r->sceneTarget);
-        DrawRectangleGradientV(0, 0, r->targetW, r->targetH, COLOR_SKY_AZURE, COLOR_SKY_PEACH);
+    BeginDrawing();
+        ClearBackground(COLOR_SKY_AZURE);
+        DrawRectangleGradientV(0, 0, w, h, COLOR_SKY_AZURE, COLOR_SKY_PEACH);
 
         BeginMode3D(cam);
             DrawTrack(r, world);
@@ -206,29 +199,19 @@ void RendererDraw(GameRenderer *r, const GameWorld *world) {
                 DrawLine3D(p1, p2, (Color){ 255, 255, 255, 165 });
             }
         EndMode3D();
-    EndTextureMode();
 
-    float res[2] = { (float)r->targetW, (float)r->targetH };
-    float boostAmt = world->boostTimer > 0.0f ? 1.0f : speedRatio * 0.4f;
-    float flashAmt = Clamp(world->nearMissFlash, 0.0f, 1.0f);
-    SetShaderValue(r->bloomShader, r->locBloomRes, res, SHADER_UNIFORM_VEC2);
-    SetShaderValue(r->bloomShader, r->locBloomBoost, &boostAmt, SHADER_UNIFORM_FLOAT);
-    SetShaderValue(r->bloomShader, r->locBloomFlash, &flashAmt, SHADER_UNIFORM_FLOAT);
-
-    BeginDrawing();
-        ClearBackground(COLOR_SKY_AZURE);
-        BeginShaderMode(r->bloomShader);
-            Rectangle src = { 0.0f, 0.0f, (float)r->sceneTarget.texture.width, -(float)r->sceneTarget.texture.height };
-            DrawTextureRec(r->sceneTarget.texture, src, (Vector2){ 0.0f, 0.0f }, WHITE);
-        EndShaderMode();
+        if (world->nearMissFlash > 0.01f) {
+            unsigned char flashA = (unsigned char)(Clamp(world->nearMissFlash, 0.0f, 1.0f) * 75.0f);
+            DrawRectangle(0, 0, w, h, (Color){ 245, 158, 11, flashA });
+        }
 
 #if !defined(PLATFORM_WEB)
         DrawText(TextFormat("SCORE %d", (int)world->score), 28, 22, 28, (Color){ 15, 23, 42, 255 });
         DrawText(TextFormat("x%d  |  %d KM/H", world->multiplier, (int)(world->speed * 4.2f)), 28, 56, 20, (Color){ 15, 23, 42, 255 });
         if (world->state == STATE_TITLE) {
-            DrawText("HELIODRIFT - PRESS SPACE", r->targetW / 2 - 210, r->targetH / 2 - 20, 32, (Color){ 15, 23, 42, 255 });
+            DrawText("HELIODRIFT - PRESS SPACE", w / 2 - 210, h / 2 - 20, 32, (Color){ 15, 23, 42, 255 });
         } else if (world->state == STATE_CRASHED) {
-            DrawText("SHATTERED - PRESS SPACE TO INSTANT RESTART", r->targetW / 2 - 290, r->targetH / 2 - 20, 26, (Color){ 15, 23, 42, 255 });
+            DrawText("SHATTERED - PRESS SPACE TO INSTANT RESTART", w / 2 - 290, h / 2 - 20, 26, (Color){ 15, 23, 42, 255 });
         }
 #endif
     EndDrawing();
@@ -238,7 +221,7 @@ void RendererUnload(GameRenderer *r) {
     UnloadModel(r->cubeModel);
     UnloadModel(r->shipBody);
     UnloadModel(r->shipWing);
-    UnloadRenderTexture(r->sceneTarget);
-    UnloadShader(r->solarShader);
-    UnloadShader(r->bloomShader);
+    if (r->useSolarShader) {
+        UnloadShader(r->solarShader);
+    }
 }
