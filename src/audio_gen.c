@@ -1,79 +1,124 @@
 #include "audio_gen.h"
+#include "raymath.h"
 #include <math.h>
 #include <stdlib.h>
 
-static Sound BuildToneSound(float freqStart, float freqEnd, float duration, float gain, bool noise) {
-    const int sampleRate = 44100;
-    int frames = (int)(duration * (float)sampleRate);
-    short *data = (short *)MemAlloc((unsigned int)frames * sizeof(short));
-    float phase = 0.0f;
+static Sound CreateProceduralJetLoop(bool isWind) {
+    const int sampleRate = 22050;
+    const int frames = sampleRate * 2;
+    short *data = (short *)RL_CALLOC((size_t)frames, sizeof(short));
+    float lp = 0.0f;
+    float lp2 = 0.0f;
+    unsigned int seed = isWind ? 918273u : 135791u;
 
     for (int i = 0; i < frames; i++) {
-        float t = (float)i / (float)frames;
-        float env = (1.0f - t) * (1.0f - t);
-        if (t < 0.03f) env *= (t / 0.03f);
-        float freq = freqStart + (freqEnd - freqStart) * t;
-        phase += 2.0f * PI * freq / (float)sampleRate;
-        float s = sinf(phase) * 0.7f + sinf(phase * 2.0f) * 0.3f;
-        if (noise) {
-            float n = ((float)GetRandomValue(-1000, 1000) / 1000.0f);
-            s = s * 0.35f + n * 0.65f;
+        seed = seed * 1664525u + 1013904223u;
+        float noise = ((float)(seed & 0xFFFF) / 32768.0f) - 1.0f;
+        float t = (float)i / (float)sampleRate;
+
+        if (isWind) {
+            lp += (noise - lp) * 0.08f;
+            float val = lp * 0.45f;
+            data[i] = (short)(Clamp(val, -1.0f, 1.0f) * 28000.0f);
+        } else {
+            lp += (noise - lp) * 0.14f;
+            lp2 += (lp - lp2) * 0.06f;
+            float turbine = sinf(2.0f * PI * 145.0f * t) * 0.16f + sinf(2.0f * PI * 290.0f * t) * 0.08f;
+            float val = lp2 * 0.72f + turbine;
+            data[i] = (short)(Clamp(val, -1.0f, 1.0f) * 30000.0f);
         }
-        float val = s * env * gain * 32767.0f;
-        if (val > 32767.0f) val = 32767.0f;
-        if (val < -32767.0f) val = -32767.0f;
-        data[i] = (short)val;
     }
 
-    Wave wave = { 0 };
-    wave.frameCount = (unsigned int)frames;
-    wave.sampleRate = (unsigned int)sampleRate;
-    wave.sampleSize = 16;
-    wave.channels = 1;
-    wave.data = data;
+    Wave w = { 0 };
+    w.frameCount = (unsigned int)frames;
+    w.sampleRate = (unsigned int)sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = data;
 
-    Sound snd = LoadSoundFromWave(wave);
-    UnloadWave(wave);
-    return snd;
+    Sound s = LoadSoundFromWave(w);
+    UnloadWave(w);
+    return s;
 }
 
-AudioBank AudioGenInit(void) {
-    AudioBank bank = { 0 };
+GameAudio AudioSystemInit(void) {
+    GameAudio a = { 0 };
     InitAudioDevice();
-    if (IsAudioDeviceReady()) {
-        bank.nearMiss = BuildToneSound(660.0f, 1320.0f, 0.22f, 0.45f, false);
-        bank.boost = BuildToneSound(320.0f, 960.0f, 0.35f, 0.42f, false);
-        bank.crash = BuildToneSound(190.0f, 45.0f, 0.42f, 0.55f, true);
-        bank.ready = true;
+    a.initialized = IsAudioDeviceReady();
+    a.masterFade = 0.0f;
+    if (!a.initialized) return a;
+
+    if (FileExists("assets/audio/engine.ogg")) {
+        a.engineLoop = LoadSound("assets/audio/engine.ogg");
+        a.usingExternalEngine = true;
+    } else {
+        a.engineLoop = CreateProceduralJetLoop(false);
     }
-    return bank;
+
+    if (FileExists("assets/audio/wind.ogg")) {
+        a.windLoop = LoadSound("assets/audio/wind.ogg");
+    } else {
+        a.windLoop = CreateProceduralJetLoop(true);
+    }
+
+    if (FileExists("assets/audio/acceleration.ogg")) {
+        a.accelSfx = LoadSound("assets/audio/acceleration.ogg");
+        a.hasAccel = true;
+    }
+
+    if (FileExists("assets/audio/startup.ogg")) {
+        a.startupSfx = LoadSound("assets/audio/startup.ogg");
+        a.hasStartup = true;
+    }
+
+    return a;
 }
 
-void AudioGenPlayNearMiss(AudioBank *bank, int multiplier) {
-    if (!bank->ready) return;
-    float pitch = 1.0f + (float)(multiplier - 1) * 0.08f;
-    if (pitch > 1.75f) pitch = 1.75f;
-    SetSoundPitch(bank->nearMiss, pitch);
-    PlaySound(bank->nearMiss);
+void AudioSystemUnlockAndStart(GameAudio *a) {
+    if (!a->initialized) return;
+    if (a->hasStartup && !IsSoundPlaying(a->startupSfx)) {
+        SetSoundVolume(a->startupSfx, 0.55f);
+        PlaySound(a->startupSfx);
+    }
+    if (!IsSoundPlaying(a->engineLoop)) PlaySound(a->engineLoop);
+    if (!IsSoundPlaying(a->windLoop)) PlaySound(a->windLoop);
 }
 
-void AudioGenPlayBoost(AudioBank *bank) {
-    if (!bank->ready) return;
-    SetSoundPitch(bank->boost, 1.0f);
-    PlaySound(bank->boost);
+void AudioSystemUpdate(GameAudio *a, const GameWorld *world, float dt) {
+    if (!a->initialized) return;
+
+    float targetFade = (world->state == STATE_PLAYING) ? 1.0f : (world->state == STATE_PAUSED ? 0.15f : 0.0f);
+    a->masterFade = Lerp(a->masterFade, targetFade, Clamp(dt * 3.5f, 0.0f, 1.0f));
+
+    if (world->state == STATE_PLAYING) {
+        if (!IsSoundPlaying(a->engineLoop)) PlaySound(a->engineLoop);
+        if (!IsSoundPlaying(a->windLoop)) PlaySound(a->windLoop);
+    } else if (a->masterFade < 0.01f) {
+        if (IsSoundPlaying(a->engineLoop)) StopSound(a->engineLoop);
+        if (IsSoundPlaying(a->windLoop)) StopSound(a->windLoop);
+        return;
+    }
+
+    float speedNorm = Clamp((world->speedKmh - SPEED_MIN_KMH) / (SPEED_MAX_KMH - SPEED_MIN_KMH), 0.0f, 1.0f);
+
+    SetSoundPitch(a->engineLoop, 0.78f + speedNorm * 0.68f);
+    SetSoundVolume(a->engineLoop, (0.38f + speedNorm * 0.34f) * a->masterFade);
+
+    SetSoundPitch(a->windLoop, 0.85f + speedNorm * 0.55f);
+    SetSoundVolume(a->windLoop, (0.12f + speedNorm * 0.42f) * a->masterFade);
+
+    if (world->afterburnerActive && !a->prevAfterburner && a->hasAccel) {
+        SetSoundVolume(a->accelSfx, 0.55f * a->masterFade);
+        PlaySound(a->accelSfx);
+    }
+    a->prevAfterburner = world->afterburnerActive;
 }
 
-void AudioGenPlayCrash(AudioBank *bank) {
-    if (!bank->ready) return;
-    SetSoundPitch(bank->crash, 1.0f);
-    PlaySound(bank->crash);
-}
-
-void AudioGenUnload(AudioBank *bank) {
-    if (!bank->ready) return;
-    UnloadSound(bank->nearMiss);
-    UnloadSound(bank->boost);
-    UnloadSound(bank->crash);
+void AudioSystemUnload(GameAudio *a) {
+    if (!a->initialized) return;
+    UnloadSound(a->engineLoop);
+    UnloadSound(a->windLoop);
+    if (a->hasAccel) UnloadSound(a->accelSfx);
+    if (a->hasStartup) UnloadSound(a->startupSfx);
     CloseAudioDevice();
-    bank->ready = false;
 }
