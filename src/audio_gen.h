@@ -1,19 +1,24 @@
 #ifndef AUDIO_GEN_H
 #define AUDIO_GEN_H
 
-#include "raylib.h"
+#include "types.h"
 
 typedef struct {
-    Sound nearMiss;
-    Sound boost;
-    Sound crash;
-    bool ready;
-} AudioBank;
+    bool initialized;
+    bool usingExternalEngine;
+    Sound engineLoop;
+    Sound windLoop;
+    Sound accelSfx;
+    Sound startupSfx;
+    bool hasAccel;
+    bool hasStartup;
+    float masterFade;
+    bool prevAfterburner;
+} GameAudio;
 
-AudioBank AudioGenInit(void);
-void AudioGenPlayNearMiss(AudioBank *bank, int multiplier);
-void AudioGenPlayBoost(AudioBank *bank);
-void AudioGenPlayCrash(AudioBank *bank);
-void AudioGenUnload(AudioBank *bank);
+GameAudio AudioSystemInit(void);
+void AudioSystemUnlockAndStart(GameAudio *a);
+void AudioSystemUpdate(GameAudio *a, const GameWorld *world, float dt);
+void AudioSystemUnload(GameAudio *a);
 
 #endif
