@@ -3,12 +3,21 @@
 
 #include "types.h"
 
+#define SKY_PRESET_COUNT 3
+
 typedef struct {
     Shader solarShader;
     bool useSolarShader;
+    bool hasExternalJet;
+    Model jetModel;
+    Model coneModel;
     Model cubeModel;
-    Model shipBody;
-    Model shipWing;
+    Model sphereModel;
+
+    Texture2D skyTextures[SKY_PRESET_COUNT];
+    bool skyLoaded[SKY_PRESET_COUNT];
+    int activeSky;
+
     int locSunDir;
     int locCamPos;
     int locFogColor;
@@ -16,7 +25,6 @@ typedef struct {
 } GameRenderer;
 
 GameRenderer RendererInit(void);
-void RendererResizeIfNeeded(GameRenderer *r);
 void RendererDraw(GameRenderer *r, const GameWorld *world);
 void RendererUnload(GameRenderer *r);
 
