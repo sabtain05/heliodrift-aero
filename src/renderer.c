@@ -221,10 +221,9 @@ void RendererDraw(GameRenderer *r, const GameWorld *world) {
         } else {
             DrawRectangleGradientV(0, 0, w, (int)(h * 0.58f), COLOR_SKY_TOP, COLOR_SKY_MID);
             DrawRectangleGradientV(0, (int)(h * 0.58f), w, h - (int)(h * 0.58f), COLOR_SKY_MID, COLOR_SKY_HORIZON);
-            int sunX = (int)(w * 0.55f);
-            int sunY = (int)(h * 0.56f);
-            DrawCircleGradient(sunX, sunY, (float)(h * 0.24f), (Color){ 255, 214, 130, 110 }, (Color){ 246, 162, 82, 0 });
-            DrawCircle(sunX, sunY, (float)(h * 0.042f), COLOR_SUN_CORE);
+            Vector2 sunPos = { (float)w * 0.55f, (float)h * 0.56f };
+            DrawCircleV(sunPos, (float)h * 0.24f, (Color){ 255, 214, 130, 75 });
+            DrawCircleV(sunPos, (float)h * 0.042f, COLOR_SUN_CORE);
         }
 
         BeginMode3D(cam);
