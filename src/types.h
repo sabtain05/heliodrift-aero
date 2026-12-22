@@ -1,81 +1,75 @@
 #ifndef TYPES_H
 #define TYPES_H
 
-#include "raylib.h"
 #include "config.h"
 #include <stdbool.h>
 
 typedef enum {
     STATE_TITLE = 0,
-    STATE_PLAYING,
-    STATE_CRASHED
+    STATE_PLAYING = 1,
+    STATE_PAUSED = 2,
+    STATE_CRASHED = 3
 } GameState;
 
+typedef enum {
+    OBS_SPIRE = 0,
+    OBS_RADAR_BALLOON = 1
+} ObstacleType;
+
 typedef struct {
-    float angle;
-    float z;
-    float width;
-    float height;
+    Vector3 pos;
+    Vector3 size;
+    ObstacleType type;
     bool active;
-    bool passed;
 } Obstacle;
 
 typedef struct {
-    float angle;
-    float z;
-    bool active;
-} BoostPad;
+    Vector3 pos;
+    Vector3 scale;
+    float alpha;
+} CloudPuff;
+
+typedef struct {
+    Vector3 pos;
+    float radius;
+    float height;
+    float snowLine;
+} MountainPeak;
 
 typedef struct {
     Vector3 pos;
     Vector3 vel;
-    Vector3 rot;
-    Color color;
-    float size;
     float life;
     float maxLife;
+    float size;
+    Color color;
     bool active;
 } Particle;
 
 typedef struct {
-    float angle;
-    float z;
-    float length;
-    float speedMul;
-} SpeedLine;
-
-typedef struct {
-    float z;
-    float angle;
-} GhostFrame;
-
-typedef struct {
     GameState state;
-    float playerAngle;
-    float playerAngVel;
+    Vector3 playerPos;
+    Vector3 playerVel;
+    float speedKmh;
+    float targetSpeedKmh;
+    float displaySpeedKmh;
     float bankAngle;
-    float speed;
-    float boostTimer;
+    float pitchAngle;
+    float yawAngle;
+    float throttleInput;
     float distance;
-    float score;
-    int bestScore;
-    int multiplier;
-    float multiplierTimer;
-    float nearMissFlash;
-    float shakeTimer;
-    float crashTimer;
     float elapsed;
-    int touchSteer;
+    float shakeTimer;
+    float difficulty;
+    bool afterburnerActive;
+
+    Vector3 camPos;
+    Vector3 camTarget;
+
     Obstacle obstacles[MAX_OBSTACLES];
-    BoostPad boosts[MAX_BOOSTS];
+    CloudPuff clouds[MAX_CLOUDS];
+    MountainPeak peaks[MAX_PEAKS];
     Particle particles[MAX_PARTICLES];
-    SpeedLine speedLines[MAX_SPEED_LINES];
-    GhostFrame recordFrames[MAX_GHOST_FRAMES];
-    int recordCount;
-    float recordSampleTimer;
-    GhostFrame bestGhost[MAX_GHOST_FRAMES];
-    int bestGhostCount;
-    float nextSpawnZ;
 } GameWorld;
 
 #endif
