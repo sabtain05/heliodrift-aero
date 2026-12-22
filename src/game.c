@@ -113,7 +113,7 @@ void GameUpdate(GameWorld *w, float dt) {
     }
 
     if (w->state == STATE_TITLE || w->state == STATE_CRASHED) {
-        if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
+        if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
             GameStartRun(w);
             return;
         }

@@ -51,9 +51,9 @@ GameRenderer RendererInit(void) {
     r.sphereModel = LoadModelFromMesh(GenMeshSphere(1.0f, 10, 10));
 
     const char *skyPaths[SKY_PRESET_COUNT] = {
-        "assets/textures/bg_sunset.jpg",
-        "assets/textures/bg_himalaya.jpg",
-        "assets/textures/bg_clouds.jpg"
+        "assets/textures/bg_sunset.png",
+        "assets/textures/bg_himalaya.png",
+        "assets/textures/bg_clouds.png"
     };
     int firstLoaded = -1;
     for (int i = 0; i < SKY_PRESET_COUNT; i++) {
