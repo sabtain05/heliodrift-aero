@@ -3,12 +3,10 @@
 
 #include "types.h"
 
-int StorageLoadBestScore(void);
-void StorageSaveBestScore(int score);
-int StorageLoadGhost(GhostFrame *frames, int maxFrames);
-void StorageSaveGhost(const GhostFrame *frames, int count);
 void BridgeUpdateHUD(const GameWorld *world);
 int BridgePollAction(void);
-int BridgeGetTouchSteer(void);
+int BridgeGetTouchX(void);
+int BridgeGetTouchY(void);
+int BridgeGetTouchThrottle(void);
 
 #endif
