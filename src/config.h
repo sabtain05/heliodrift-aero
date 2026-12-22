@@ -1,39 +1,29 @@
 #ifndef CONFIG_H
 #define CONFIG_H
 
-#define SCREEN_WIDTH 1280
-#define SCREEN_HEIGHT 720
-#define TARGET_FPS 60
+#include "raylib.h"
 
-#define TRACK_RADIUS 9.5f
-#define TRACK_SIDES 12
-#define TRACK_SEGMENTS 44
-#define SEGMENT_LENGTH 6.0f
+#define WORLD_MAX_X 58.0f
+#define WORLD_MIN_Y 8.0f
+#define WORLD_MAX_Y 52.0f
 
-#define PLAYER_Z 0.0f
-#define PLAYER_BASE_SPEED 46.0f
-#define PLAYER_MAX_SPEED 108.0f
-#define PLAYER_ACCEL 1.35f
-#define PLAYER_STEER_SPEED 2.65f
-#define PLAYER_RADIUS 0.65f
+#define SPEED_MIN_KMH 480.0f
+#define SPEED_CRUISE_KMH 820.0f
+#define SPEED_MAX_KMH 1450.0f
+#define SPEED_TO_WORLD 0.085f
 
 #define MAX_OBSTACLES 48
-#define MAX_BOOSTS 16
-#define MAX_PARTICLES 180
-#define MAX_SPEED_LINES 42
-#define MAX_GHOST_FRAMES 1200
+#define MAX_CLOUDS 64
+#define MAX_PEAKS 72
+#define MAX_PARTICLES 96
 
-#define NEAR_MISS_ANGLE 0.34f
-#define COLLISION_ANGLE 0.19f
-#define BOOST_ANGLE 0.24f
-
-#define COLOR_SKY_AZURE (Color){ 56, 189, 248, 255 }
-#define COLOR_SKY_PEACH (Color){ 253, 230, 138, 255 }
-#define COLOR_TRACK_IVORY (Color){ 248, 250, 252, 255 }
-#define COLOR_TRACK_SLATE (Color){ 203, 213, 225, 255 }
-#define COLOR_SHIP_COBALT (Color){ 37, 99, 235, 255 }
-#define COLOR_OBSTACLE_CORAL (Color){ 239, 68, 68, 255 }
-#define COLOR_BOOST_GOLD (Color){ 245, 158, 11, 255 }
-#define COLOR_GHOST_BLUE (Color){ 56, 189, 248, 135 }
+#define COLOR_SKY_TOP      (Color){ 12, 52, 118, 255 }
+#define COLOR_SKY_MID      (Color){ 56, 128, 198, 255 }
+#define COLOR_SKY_HORIZON  (Color){ 246, 162, 82, 255 }
+#define COLOR_SUN_CORE     (Color){ 255, 244, 204, 255 }
+#define COLOR_PEAK_ROCK    (Color){ 48, 58, 74, 255 }
+#define COLOR_PEAK_SNOW    (Color){ 238, 244, 252, 255 }
+#define COLOR_HAZARD_RED   (Color){ 239, 68, 68, 255 }
+#define COLOR_HAZARD_AMBER (Color){ 245, 158, 11, 255 }
 
 #endif
