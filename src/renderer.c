@@ -272,8 +272,7 @@ void RendererDraw(GameRenderer *r, const GameWorld *world) {
                     DrawProceduralJF17(r, jetPos, world->bankAngle, world->pitchAngle, world->yawAngle, world->afterburnerActive, world->elapsed);
                 }
             }
-
-            // Explosion particles
+            
             for (int i = 0; i < MAX_PARTICLES; i++) {
                 const Particle *p = &world->particles[i];
                 if (!p->active) continue;
