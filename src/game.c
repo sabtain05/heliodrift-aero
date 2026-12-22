@@ -2,280 +2,253 @@
 #include "storage.h"
 #include "raymath.h"
 #include <math.h>
-#include <string.h>
 
-static float AngleDiff(float a, float b) {
-    float d = fmodf(a - b + PI, 2.0f * PI);
-    if (d < 0.0f) d += 2.0f * PI;
-    return fabsf(d - PI);
+static float RandRange(float minV, float maxV) {
+    return minV + ((float)GetRandomValue(0, 10000) / 10000.0f) * (maxV - minV);
 }
 
-static Vector3 SurfacePoint(float angle, float z, float lift) {
-    float rad = TRACK_RADIUS - lift;
-    return (Vector3){ cosf(angle) * rad, sinf(angle) * rad, z };
+static void ResetPeak(MountainPeak *p, float z) {
+    float side = (GetRandomValue(0, 1) == 0) ? -1.0f : 1.0f;
+    float x = side * RandRange(36.0f, 210.0f);
+    if (GetRandomValue(0, 4) == 0) x = RandRange(-85.0f, 85.0f);
+    p->pos = (Vector3){ x, -26.0f, z };
+    p->radius = RandRange(26.0f, 68.0f);
+    p->height = RandRange(34.0f, 92.0f);
+    p->snowLine = RandRange(0.52f, 0.72f);
 }
 
-static void SpawnParticle(GameWorld *w, Vector3 pos, Vector3 vel, Color col, float size, float life) {
+static void ResetCloud(CloudPuff *c, float z) {
+    c->pos = (Vector3){ RandRange(-190.0f, 190.0f), RandRange(6.0f, 78.0f), z };
+    c->scale = (Vector3){ RandRange(16.0f, 44.0f), RandRange(4.5f, 11.0f), RandRange(14.0f, 36.0f) };
+    c->alpha = RandRange(0.55f, 0.88f);
+}
+
+static void SpawnObstacle(Obstacle *o, float z, float difficulty) {
+    o->active = true;
+    if (GetRandomValue(0, 100) < 62) {
+        o->type = OBS_SPIRE;
+        float h = RandRange(24.0f, 46.0f + difficulty * 6.0f);
+        o->size = (Vector3){ RandRange(6.5f, 10.5f), h, RandRange(6.5f, 10.5f) };
+        o->pos = (Vector3){ RandRange(-WORLD_MAX_X * 0.92f, WORLD_MAX_X * 0.92f), h * 0.5f - 6.0f, z };
+    } else {
+        o->type = OBS_RADAR_BALLOON;
+        o->size = (Vector3){ 5.2f, 5.2f, 5.2f };
+        o->pos = (Vector3){ RandRange(-WORLD_MAX_X * 0.85f, WORLD_MAX_X * 0.85f), RandRange(WORLD_MIN_Y + 6.0f, WORLD_MAX_Y - 4.0f), z };
+    }
+}
+
+static void SpawnExplosion(GameWorld *w, Vector3 origin) {
     for (int i = 0; i < MAX_PARTICLES; i++) {
-        if (!w->particles[i].active) {
-            w->particles[i].pos = pos;
-            w->particles[i].vel = vel;
-            w->particles[i].color = col;
-            w->particles[i].size = size;
-            w->particles[i].life = life;
-            w->particles[i].maxLife = life;
-            w->particles[i].active = true;
-            return;
-        }
+        Particle *p = &w->particles[i];
+        p->active = true;
+        p->pos = origin;
+        p->vel = (Vector3){ RandRange(-22.0f, 22.0f), RandRange(-16.0f, 22.0f), RandRange(-20.0f, 20.0f) };
+        p->maxLife = RandRange(0.45f, 1.15f);
+        p->life = p->maxLife;
+        p->size = RandRange(0.45f, 1.35f);
+        p->color = (i % 2 == 0) ? COLOR_HAZARD_AMBER : COLOR_HAZARD_RED;
     }
 }
 
-static void SpawnCrashShards(GameWorld *w) {
-    Vector3 origin = SurfacePoint(w->playerAngle, PLAYER_Z, 0.85f);
-    for (int i = 0; i < 64; i++) {
-        Vector3 vel = {
-            (float)GetRandomValue(-180, 180) / 12.0f,
-            (float)GetRandomValue(-180, 180) / 12.0f,
-            (float)GetRandomValue(-240, 80) / 12.0f
-        };
-        Color col = (i % 2 == 0) ? COLOR_SHIP_COBALT : COLOR_TRACK_IVORY;
-        float sz = (float)GetRandomValue(18, 48) / 100.0f;
-        SpawnParticle(w, origin, vel, col, sz, 0.85f);
+static void InitEnvironment(GameWorld *w) {
+    for (int i = 0; i < MAX_PEAKS; i++) {
+        ResetPeak(&w->peaks[i], -RandRange(20.0f, 560.0f));
     }
-}
-
-static void SpawnWave(GameWorld *w, float zPos) {
-    int count = 2 + (int)(w->speed / 35.0f);
-    if (count > 5) count = 5;
-
-    for (int k = 0; k < count; k++) {
-        for (int i = 0; i < MAX_OBSTACLES; i++) {
-            if (!w->obstacles[i].active) {
-                w->obstacles[i].active = true;
-                w->obstacles[i].passed = false;
-                w->obstacles[i].z = zPos - (float)GetRandomValue(0, 6);
-                w->obstacles[i].angle = ((float)GetRandomValue(0, 359)) * DEG2RAD;
-                w->obstacles[i].width = 2.05f + ((float)GetRandomValue(0, 80) / 100.0f);
-                w->obstacles[i].height = 1.95f + ((float)GetRandomValue(0, 110) / 100.0f);
-                break;
-            }
-        }
+    for (int i = 0; i < MAX_CLOUDS; i++) {
+        ResetCloud(&w->clouds[i], -RandRange(10.0f, 520.0f));
     }
-
-    if (GetRandomValue(0, 100) < 42) {
-        for (int i = 0; i < MAX_BOOSTS; i++) {
-            if (!w->boosts[i].active) {
-                w->boosts[i].active = true;
-                w->boosts[i].z = zPos - 4.0f;
-                w->boosts[i].angle = ((float)GetRandomValue(0, 359)) * DEG2RAD;
-                break;
-            }
-        }
+    for (int i = 0; i < MAX_OBSTACLES; i++) {
+        w->obstacles[i].active = false;
+    }
+    for (int i = 0; i < MAX_PARTICLES; i++) {
+        w->particles[i].active = false;
     }
 }
 
 void GameInit(GameWorld *w) {
-    memset(w, 0, sizeof(GameWorld));
+    *w = (GameWorld){ 0 };
     w->state = STATE_TITLE;
-    w->playerAngle = -PI * 0.5f;
-    w->speed = PLAYER_BASE_SPEED;
-    w->multiplier = 1;
-    w->bestScore = StorageLoadBestScore();
-    w->bestGhostCount = StorageLoadGhost(w->bestGhost, MAX_GHOST_FRAMES);
-
-    for (int i = 0; i < MAX_SPEED_LINES; i++) {
-        w->speedLines[i].angle = ((float)GetRandomValue(0, 359)) * DEG2RAD;
-        w->speedLines[i].z = -(float)GetRandomValue(5, 190);
-        w->speedLines[i].length = 3.2f + (float)GetRandomValue(0, 30) / 10.0f;
-        w->speedLines[i].speedMul = 1.25f + (float)GetRandomValue(0, 60) / 100.0f;
-    }
+    w->playerPos = (Vector3){ 0.0f, 24.0f, 0.0f };
+    w->speedKmh = SPEED_CRUISE_KMH;
+    w->targetSpeedKmh = SPEED_CRUISE_KMH;
+    w->displaySpeedKmh = SPEED_CRUISE_KMH;
+    w->camPos = (Vector3){ 0.0f, 28.5f, 14.5f };
+    w->camTarget = (Vector3){ 0.0f, 24.5f, -35.0f };
+    InitEnvironment(w);
 }
 
 void GameStartRun(GameWorld *w) {
     w->state = STATE_PLAYING;
-    w->playerAngle = -PI * 0.5f;
-    w->playerAngVel = 0.0f;
+    w->playerPos = (Vector3){ 0.0f, 24.0f, 0.0f };
+    w->playerVel = (Vector3){ 0.0f, 0.0f, 0.0f };
+    w->speedKmh = SPEED_CRUISE_KMH;
+    w->targetSpeedKmh = SPEED_CRUISE_KMH;
+    w->displaySpeedKmh = SPEED_CRUISE_KMH;
     w->bankAngle = 0.0f;
-    w->speed = PLAYER_BASE_SPEED;
-    w->boostTimer = 0.0f;
+    w->pitchAngle = 0.0f;
+    w->yawAngle = 0.0f;
     w->distance = 0.0f;
-    w->score = 0.0f;
-    w->multiplier = 1;
-    w->multiplierTimer = 0.0f;
-    w->nearMissFlash = 0.0f;
+    w->difficulty = 0.0f;
     w->shakeTimer = 0.0f;
-    w->crashTimer = 0.0f;
-    w->recordCount = 0;
-    w->recordSampleTimer = 0.0f;
-    w->nextSpawnZ = -65.0f;
+    w->afterburnerActive = false;
 
-    memset(w->obstacles, 0, sizeof(w->obstacles));
-    memset(w->boosts, 0, sizeof(w->boosts));
-    memset(w->particles, 0, sizeof(w->particles));
-
-    for (int i = 0; i < 8; i++) {
-        SpawnWave(w, -70.0f - (float)i * 22.0f);
+    InitEnvironment(w);
+    for (int i = 0; i < MAX_OBSTACLES; i++) {
+        SpawnObstacle(&w->obstacles[i], -110.0f - (float)i * 22.0f, 0.0f);
     }
 }
 
-static void CommitHighScore(GameWorld *w) {
-    int finalScore = (int)w->score;
-    if (finalScore > w->bestScore) {
-        w->bestScore = finalScore;
-        StorageSaveBestScore(w->bestScore);
-        if (w->recordCount > 4) {
-            memcpy(w->bestGhost, w->recordFrames, (size_t)w->recordCount * sizeof(GhostFrame));
-            w->bestGhostCount = w->recordCount;
-            StorageSaveGhost(w->bestGhost, w->bestGhostCount);
-        }
-    }
-}
-
-void GameUpdate(GameWorld *w, AudioBank *audio, float dt) {
+void GameUpdate(GameWorld *w, float dt) {
     if (dt > 0.05f) dt = 0.05f;
     w->elapsed += dt;
 
-    int webAction = BridgePollAction();
-    bool startPressed = IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_R) || webAction == 1;
+    int hudAction = BridgePollAction();
+    if (hudAction == 1 && (w->state == STATE_TITLE || w->state == STATE_CRASHED)) {
+        GameStartRun(w);
+        return;
+    }
+    if (hudAction == 2 || IsKeyPressed(KEY_P) || IsKeyPressed(KEY_ESCAPE)) {
+        if (w->state == STATE_PLAYING) w->state = STATE_PAUSED;
+        else if (w->state == STATE_PAUSED) w->state = STATE_PLAYING;
+    }
 
-    if (w->shakeTimer > 0.0f) w->shakeTimer -= dt;
-    if (w->nearMissFlash > 0.0f) w->nearMissFlash -= dt * 2.8f;
+    if (w->state == STATE_TITLE || w->state == STATE_CRASHED) {
+        if (IsKeyPressed(KEY_SPACE) || IsKeyPressed(KEY_ENTER)) {
+            GameStartRun(w);
+            return;
+        }
+    }
+
+    if (w->state == STATE_PAUSED) return;
+
+    float moveZ = w->speedKmh * SPEED_TO_WORLD * dt;
+    if (w->state == STATE_CRASHED) moveZ *= 0.15f;
+
+    for (int i = 0; i < MAX_PEAKS; i++) {
+        w->peaks[i].pos.z += moveZ;
+        if (w->peaks[i].pos.z > 90.0f) ResetPeak(&w->peaks[i], -RandRange(480.0f, 560.0f));
+    }
+
+    for (int i = 0; i < MAX_CLOUDS; i++) {
+        w->clouds[i].pos.z += moveZ * 0.85f;
+        if (w->clouds[i].pos.z > 70.0f) ResetCloud(&w->clouds[i], -RandRange(460.0f, 540.0f));
+    }
 
     for (int i = 0; i < MAX_PARTICLES; i++) {
         Particle *p = &w->particles[i];
         if (!p->active) continue;
-        p->pos = Vector3Add(p->pos, Vector3Scale(p->vel, dt));
         p->life -= dt;
-        if (p->life <= 0.0f) p->active = false;
-    }
-
-    float lineSpeed = (w->state == STATE_CRASHED) ? 12.0f : w->speed;
-    for (int i = 0; i < MAX_SPEED_LINES; i++) {
-        w->speedLines[i].z += lineSpeed * w->speedLines[i].speedMul * dt;
-        if (w->speedLines[i].z > 10.0f) {
-            w->speedLines[i].z = -180.0f - (float)GetRandomValue(0, 40);
-            w->speedLines[i].angle = ((float)GetRandomValue(0, 359)) * DEG2RAD;
+        if (p->life <= 0.0f) {
+            p->active = false;
+            continue;
         }
+        p->pos = Vector3Add(p->pos, Vector3Scale(p->vel, dt));
+        p->pos.z += moveZ * 0.4f;
     }
 
     if (w->state == STATE_TITLE) {
-        w->distance += PLAYER_BASE_SPEED * 0.55f * dt;
-        w->playerAngle += 0.25f * dt;
-        if (startPressed) GameStartRun(w);
-        BridgeUpdateHUD(w);
+        w->bankAngle = sinf(w->elapsed * 0.9f) * 0.18f;
+        w->pitchAngle = cosf(w->elapsed * 0.7f) * 0.05f;
+        w->playerPos.x = sinf(w->elapsed * 0.45f) * 8.0f;
+        w->playerPos.y = 25.0f + sinf(w->elapsed * 0.8f) * 2.0f;
+        w->camPos = (Vector3){ w->playerPos.x * 0.8f, w->playerPos.y + 4.0f, 13.5f };
+        w->camTarget = (Vector3){ w->playerPos.x, w->playerPos.y + 0.5f, -45.0f };
         return;
     }
 
     if (w->state == STATE_CRASHED) {
-        w->crashTimer += dt;
-        if (w->crashTimer >= 0.18f && (startPressed || IsMouseButtonPressed(MOUSE_BUTTON_LEFT))) {
-            GameStartRun(w);
-        }
-        BridgeUpdateHUD(w);
+        if (w->shakeTimer > 0.0f) w->shakeTimer -= dt;
+        w->speedKmh = Lerp(w->speedKmh, 0.0f, Clamp(dt * 2.2f, 0.0f, 1.0f));
+        w->displaySpeedKmh = Lerp(w->displaySpeedKmh, w->speedKmh, Clamp(dt * 6.0f, 0.0f, 1.0f));
         return;
     }
 
-    float steerInput = 0.0f;
-    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) steerInput -= 1.0f;
-    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) steerInput += 1.0f;
-    int touch = BridgeGetTouchSteer();
-    if (touch != 0) steerInput = (float)touch;
+    // Active flight controls
+    float steerX = (float)BridgeGetTouchX();
+    float steerY = (float)BridgeGetTouchY();
+    int throttle = BridgeGetTouchThrottle();
 
-    float targetVel = steerInput * PLAYER_STEER_SPEED;
-    w->playerAngVel = Lerp(w->playerAngVel, targetVel, 14.0f * dt);
-    w->playerAngle += w->playerAngVel * dt;
-    w->bankAngle = Lerp(w->bankAngle, -steerInput, 12.0f * dt);
+    if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) steerX -= 1.0f;
+    if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) steerX += 1.0f;
+    if (IsKeyDown(KEY_W) || IsKeyDown(KEY_UP)) steerY += 1.0f;
+    if (IsKeyDown(KEY_S) || IsKeyDown(KEY_DOWN)) steerY -= 1.0f;
 
-    if (w->boostTimer > 0.0f) w->boostTimer -= dt;
-    float targetMax = PLAYER_MAX_SPEED + (w->boostTimer > 0.0f ? 24.0f : 0.0f);
-    w->speed += PLAYER_ACCEL * dt;
-    if (w->boostTimer > 0.0f) w->speed = Lerp(w->speed, targetMax, 5.0f * dt);
-    if (w->speed > targetMax) w->speed = Lerp(w->speed, targetMax, 4.0f * dt);
+    if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT) || IsKeyDown(KEY_E)) throttle = 1;
+    if (IsKeyDown(KEY_LEFT_CONTROL) || IsKeyDown(KEY_Q)) throttle = -1;
 
-    float moveZ = w->speed * dt;
+    steerX = Clamp(steerX, -1.0f, 1.0f);
+    steerY = Clamp(steerY, -1.0f, 1.0f);
+
+    w->difficulty = Clamp(w->distance / 8000.0f, 0.0f, 1.0f);
+    float baseCruise = SPEED_CRUISE_KMH + w->difficulty * 240.0f;
+
+    if (throttle > 0) {
+        w->targetSpeedKmh = SPEED_MAX_KMH;
+        w->afterburnerActive = true;
+    } else if (throttle < 0) {
+        w->targetSpeedKmh = SPEED_MIN_KMH;
+        w->afterburnerActive = false;
+    } else {
+        w->targetSpeedKmh = baseCruise;
+        w->afterburnerActive = false;
+    }
+
+    float accelRate = (w->targetSpeedKmh > w->speedKmh) ? 2.4f : 1.9f;
+    w->speedKmh = Lerp(w->speedKmh, w->targetSpeedKmh, Clamp(dt * accelRate, 0.0f, 1.0f));
+    w->displaySpeedKmh = Lerp(w->displaySpeedKmh, w->speedKmh, Clamp(dt * 8.0f, 0.0f, 1.0f));
     w->distance += moveZ;
-    w->score += moveZ * 0.55f * (float)w->multiplier;
 
-    if (w->multiplier > 1) {
-        w->multiplierTimer -= dt;
-        if (w->multiplierTimer <= 0.0f) w->multiplier = 1;
-    }
+    float latSpeed = 38.0f + w->difficulty * 10.0f;
+    float vertSpeed = 26.0f + w->difficulty * 6.0f;
+    w->playerVel.x = Lerp(w->playerVel.x, steerX * latSpeed, Clamp(dt * 7.0f, 0.0f, 1.0f));
+    w->playerVel.y = Lerp(w->playerVel.y, steerY * vertSpeed, Clamp(dt * 7.0f, 0.0f, 1.0f));
 
-    w->recordSampleTimer += dt;
-    if (w->recordSampleTimer >= 0.14f && w->recordCount < MAX_GHOST_FRAMES) {
-        w->recordSampleTimer = 0.0f;
-        w->recordFrames[w->recordCount].z = w->distance;
-        w->recordFrames[w->recordCount].angle = w->playerAngle;
-        w->recordCount++;
-    }
+    w->playerPos.x = Clamp(w->playerPos.x + w->playerVel.x * dt, -WORLD_MAX_X, WORLD_MAX_X);
+    w->playerPos.y = Clamp(w->playerPos.y + w->playerVel.y * dt, WORLD_MIN_Y, WORLD_MAX_Y);
 
-    Vector3 trailOrigin = SurfacePoint(w->playerAngle, PLAYER_Z + 0.9f, 0.85f);
-    SpawnParticle(
-        w,
-        trailOrigin,
-        (Vector3){ (float)GetRandomValue(-20, 20) / 30.0f, (float)GetRandomValue(-20, 20) / 30.0f, w->speed * 0.35f },
-        w->boostTimer > 0.0f ? COLOR_BOOST_GOLD : COLOR_SKY_AZURE,
-        0.24f,
-        0.26f
-    );
+    w->bankAngle = Lerp(w->bankAngle, -steerX * 0.62f, Clamp(dt * 6.5f, 0.0f, 1.0f));
+    w->pitchAngle = Lerp(w->pitchAngle, steerY * 0.32f, Clamp(dt * 6.5f, 0.0f, 1.0f));
+    w->yawAngle = Lerp(w->yawAngle, -steerX * 0.14f, Clamp(dt * 5.0f, 0.0f, 1.0f));
 
+    // Smooth cinematic chase camera
+    Vector3 desiredCamPos = {
+        w->playerPos.x - w->bankAngle * 3.2f,
+        w->playerPos.y + 3.6f - w->pitchAngle * 2.4f,
+        12.4f + (w->afterburnerActive ? 1.4f : 0.0f)
+    };
+    Vector3 desiredTarget = {
+        w->playerPos.x + steerX * 4.5f,
+        w->playerPos.y + 0.8f + steerY * 3.0f,
+        -42.0f
+    };
+    w->camPos = Vector3Lerp(w->camPos, desiredCamPos, Clamp(dt * 7.5f, 0.0f, 1.0f));
+    w->camTarget = Vector3Lerp(w->camTarget, desiredTarget, Clamp(dt * 8.5f, 0.0f, 1.0f));
+
+    // Update obstacles & collision
+    float spacing = Lerp(22.0f, 14.0f, w->difficulty);
     for (int i = 0; i < MAX_OBSTACLES; i++) {
         Obstacle *o = &w->obstacles[i];
         if (!o->active) continue;
-        o->z += moveZ;
+        o->pos.z += moveZ;
 
-        if (fabsf(o->z - PLAYER_Z) < 1.15f) {
-            float adiff = AngleDiff(w->playerAngle, o->angle);
-            if (adiff < COLLISION_ANGLE) {
-                w->state = STATE_CRASHED;
-                w->shakeTimer = 0.45f;
-                SpawnCrashShards(w);
-                AudioGenPlayCrash(audio);
-                CommitHighScore(w);
-                BridgeUpdateHUD(w);
-                return;
-            }
+        if (o->pos.z > 30.0f) {
+            SpawnObstacle(o, -420.0f - RandRange(0.0f, spacing * 2.0f), w->difficulty);
+            continue;
         }
 
-        if (!o->passed && o->z > PLAYER_Z + 1.15f) {
-            o->passed = true;
-            float adiff = AngleDiff(w->playerAngle, o->angle);
-            if (adiff < NEAR_MISS_ANGLE) {
-                if (w->multiplier < 8) w->multiplier *= 2;
-                w->multiplierTimer = 5.5f;
-                w->nearMissFlash = 1.0f;
-                w->shakeTimer = 0.18f;
-                w->score += 150.0f * (float)w->multiplier;
-                AudioGenPlayNearMiss(audio, w->multiplier);
-            }
-        }
+        float dx = fabsf(w->playerPos.x - o->pos.x);
+        float dy = fabsf(w->playerPos.y - o->pos.y);
+        float dz = fabsf(w->playerPos.z - o->pos.z);
 
-        if (o->z > 14.0f) o->active = false;
-    }
+        float hitX = o->size.x * 0.45f + 1.5f;
+        float hitY = o->size.y * 0.48f + 0.8f;
+        float hitZ = o->size.z * 0.45f + 2.2f;
 
-    float furthestZ = 0.0f;
-    for (int i = 0; i < MAX_OBSTACLES; i++) {
-        if (w->obstacles[i].active && w->obstacles[i].z < furthestZ) {
-            furthestZ = w->obstacles[i].z;
+        if (dx < hitX && dy < hitY && dz < hitZ) {
+            w->state = STATE_CRASHED;
+            w->shakeTimer = 0.65f;
+            SpawnExplosion(w, w->playerPos);
+            break;
         }
     }
-    if (furthestZ > -220.0f) {
-        SpawnWave(w, furthestZ - 21.0f);
-    }
-
-    for (int i = 0; i < MAX_BOOSTS; i++) {
-        BoostPad *b = &w->boosts[i];
-        if (!b->active) continue;
-        b->z += moveZ;
-        if (fabsf(b->z - PLAYER_Z) < 2.0f && AngleDiff(w->playerAngle, b->angle) < BOOST_ANGLE) {
-            b->active = false;
-            w->boostTimer = 1.65f;
-            w->score += 200.0f * (float)w->multiplier;
-            w->nearMissFlash = 0.65f;
-            AudioGenPlayBoost(audio);
-        }
-        if (b->z > 14.0f) b->active = false;
-    }
-
-    BridgeUpdateHUD(w);
 }
