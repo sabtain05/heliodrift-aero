@@ -23,7 +23,7 @@
             <img id="jetBanner" class="jet-banner" src="jf17_card.jpg" alt="JF-17 Thunder">
             <h1 id="overlayTitle">JF-17 THUNDER</h1>
             <p id="overlayDesc">High-altitude endless flight across the Himalayas. Weave past mountain spires and radar beacons.</p>
-            <button id="actionBtn" onclick="window.HelioHUD.triggerAction(1)">LAUNCH SORTIE</button>
+            <button id="actionBtn">LAUNCH SORTIE</button>
             <div class="controls-hint">WASD / Arrows: Fly &bull; Shift: Afterburner &bull; Ctrl: Airbrake &bull; B: Sky &bull; P: Pause</div>
         </div>
     </div>
@@ -40,6 +40,12 @@
             var descEl = document.getElementById("overlayDesc");
             var btnEl = document.getElementById("actionBtn");
 
+            btnEl.onclick = function () {
+                pendingAction = (btnEl.textContent === "RESUME") ? 2 : 1;
+                var c = document.getElementById("canvas");
+                if (c) c.focus();
+            };
+
             window.addEventListener("touchstart", function (e) {
                 var t = e.touches[0];
                 touchX = t.clientX < window.innerWidth * 0.45 ? -1 : (t.clientX > window.innerWidth * 0.55 ? 1 : 0);
@@ -48,7 +54,11 @@
             window.addEventListener("touchend", function () { touchX = 0; touchY = 0; }, { passive: true });
 
             return {
-                triggerAction: function (a) { pendingAction = a; },
+                triggerAction: function (a) {
+                    pendingAction = a;
+                    var c = document.getElementById("canvas");
+                    if (c) c.focus();
+                },
                 pollAction: function () { var a = pendingAction; pendingAction = 0; return a; },
                 getTouchX: function () { return touchX; },
                 getTouchY: function () { return touchY; },
@@ -64,19 +74,16 @@
                         titleEl.textContent = "PAUSED";
                         descEl.textContent = "Press P or click Resume to continue flight.";
                         btnEl.textContent = "RESUME";
-                        btnEl.onclick = function () { pendingAction = 2; };
                     } else if (state === 3) {
                         overlay.classList.remove("hidden");
                         titleEl.textContent = "AIRCRAFT LOST";
                         descEl.textContent = "Impact detected. Press Space or click below for immediate relaunch.";
                         btnEl.textContent = "RELAUNCH";
-                        btnEl.onclick = function () { pendingAction = 1; };
                     } else {
                         overlay.classList.remove("hidden");
                         titleEl.textContent = "JF-17 THUNDER";
                         descEl.textContent = "High-altitude endless flight across the Himalayas. Weave past mountain spires and radar beacons.";
                         btnEl.textContent = "LAUNCH SORTIE";
-                        btnEl.onclick = function () { pendingAction = 1; };
                     }
                 }
             };
@@ -114,7 +121,7 @@
             <img id="jetBanner" class="jet-banner" src="jf17_card.jpg" alt="JF-17 Thunder">
             <h1 id="overlayTitle">JF-17 THUNDER</h1>
             <p id="overlayDesc">High-altitude endless flight across the Himalayas. Weave past mountain spires and radar beacons.</p>
-            <button id="actionBtn" onclick="window.HelioHUD.triggerAction(1)">LAUNCH SORTIE</button>
+            <button id="actionBtn">LAUNCH SORTIE</button>
             <div class="controls-hint">WASD / Arrows: Fly &bull; Shift: Afterburner &bull; Ctrl: Airbrake &bull; B: Sky &bull; P: Pause</div>
         </div>
     </div>
@@ -131,6 +138,12 @@
             var descEl = document.getElementById("overlayDesc");
             var btnEl = document.getElementById("actionBtn");
 
+            btnEl.onclick = function () {
+                pendingAction = (btnEl.textContent === "RESUME") ? 2 : 1;
+                var c = document.getElementById("canvas");
+                if (c) c.focus();
+            };
+
             window.addEventListener("touchstart", function (e) {
                 var t = e.touches[0];
                 touchX = t.clientX < window.innerWidth * 0.45 ? -1 : (t.clientX > window.innerWidth * 0.55 ? 1 : 0);
@@ -139,7 +152,11 @@
             window.addEventListener("touchend", function () { touchX = 0; touchY = 0; }, { passive: true });
 
             return {
-                triggerAction: function (a) { pendingAction = a; },
+                triggerAction: function (a) {
+                    pendingAction = a;
+                    var c = document.getElementById("canvas");
+                    if (c) c.focus();
+                },
                 pollAction: function () { var a = pendingAction; pendingAction = 0; return a; },
                 getTouchX: function () { return touchX; },
                 getTouchY: function () { return touchY; },
@@ -155,19 +172,16 @@
                         titleEl.textContent = "PAUSED";
                         descEl.textContent = "Press P or click Resume to continue flight.";
                         btnEl.textContent = "RESUME";
-                        btnEl.onclick = function () { pendingAction = 2; };
                     } else if (state === 3) {
                         overlay.classList.remove("hidden");
                         titleEl.textContent = "AIRCRAFT LOST";
                         descEl.textContent = "Impact detected. Press Space or click below for immediate relaunch.";
                         btnEl.textContent = "RELAUNCH";
-                        btnEl.onclick = function () { pendingAction = 1; };
                     } else {
                         overlay.classList.remove("hidden");
                         titleEl.textContent = "JF-17 THUNDER";
                         descEl.textContent = "High-altitude endless flight across the Himalayas. Weave past mountain spires and radar beacons.";
                         btnEl.textContent = "LAUNCH SORTIE";
-                        btnEl.onclick = function () { pendingAction = 1; };
                     }
                 }
             };

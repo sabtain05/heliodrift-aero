@@ -3,7 +3,7 @@
 #include "audio_gen.h"
 #include "storage.h"
 
-#if defined(PLATFORM_WEB)
+#if defined(PLATFORM_WEB) || defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
 
 EM_JS(int, js_get_backing_width, (void), {
@@ -23,7 +23,7 @@ static GameAudio audio;
 static bool audioUnlocked = false;
 
 static void UpdateDrawFrame(void) {
-#if defined(PLATFORM_WEB)
+#if defined(PLATFORM_WEB) || defined(__EMSCRIPTEN__)
     int tw = js_get_backing_width();
     int th = js_get_backing_height();
     if (tw > 0 && th > 0 && (tw != GetScreenWidth() || th != GetScreenHeight())) {
@@ -53,7 +53,7 @@ int main(void) {
     renderer = RendererInit();
     audio = AudioSystemInit();
 
-#if defined(PLATFORM_WEB)
+#if defined(PLATFORM_WEB) || defined(__EMSCRIPTEN__)
     emscripten_set_main_loop(UpdateDrawFrame, 0, 1);
 #else
     while (!WindowShouldClose()) {
