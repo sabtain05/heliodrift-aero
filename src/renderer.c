@@ -1,32 +1,44 @@
 #include "renderer.h"
 #include "raymath.h"
+#include "rlgl.h"
 #include <math.h>
 
-static Vector3 TrackSurfacePos(float angle, float z, float heightOffset) {
-    float rad = TRACK_RADIUS - heightOffset;
-    return (Vector3){ cosf(angle) * rad, sinf(angle) * rad, z };
+static void ApplySkyFog(GameRenderer *r) {
+    if (!r->useSolarShader) return;
+    Vector3 fogCol = { 0.94f, 0.68f, 0.42f };
+    if (r->activeSky == 1) {
+        fogCol = (Vector3){ 0.68f, 0.80f, 0.92f };
+    } else if (r->activeSky == 2) {
+        fogCol = (Vector3){ 0.78f, 0.86f, 0.96f };
+    }
+    SetShaderValue(r->solarShader, r->locFogColor, &fogCol, SHADER_UNIFORM_VEC3);
 }
 
-static float SampleGhostAngle(const GameWorld *world, float queryZ, bool *valid) {
-    if (world->bestGhostCount < 2) {
-        *valid = false;
-        return 0.0f;
+static void DrawTextureCover(Texture2D tex, float screenW, float screenH, float shiftX, float shiftY, Color tint) {
+    if (tex.id == 0 || tex.width <= 0 || tex.height <= 0) return;
+    float texAspect = (float)tex.width / (float)tex.height;
+    float scrAspect = screenW / screenH;
+    Rectangle src = { 0.0f, 0.0f, (float)tex.width, (float)tex.height };
+
+    if (scrAspect > texAspect) {
+        float newH = (float)tex.width / scrAspect;
+        src.y = ((float)tex.height - newH) * 0.5f;
+        src.height = newH;
+    } else {
+        float newW = (float)tex.height * scrAspect;
+        src.x = ((float)tex.width - newW) * 0.5f;
+        src.width = newW;
     }
-    if (queryZ < world->bestGhost[0].z || queryZ > world->bestGhost[world->bestGhostCount - 1].z) {
-        *valid = false;
-        return 0.0f;
-    }
-    for (int i = 0; i < world->bestGhostCount - 1; i++) {
-        float z0 = world->bestGhost[i].z;
-        float z1 = world->bestGhost[i + 1].z;
-        if (queryZ >= z0 && queryZ <= z1) {
-            float t = (z1 > z0) ? (queryZ - z0) / (z1 - z0) : 0.0f;
-            *valid = true;
-            return Lerp(world->bestGhost[i].angle, world->bestGhost[i + 1].angle, t);
-        }
-    }
-    *valid = false;
-    return 0.0f;
+
+    float padX = screenW * 0.04f;
+    float padY = screenH * 0.04f;
+    Rectangle dst = {
+        -padX + Clamp(shiftX, -padX, padX),
+        -padY + Clamp(shiftY, -padY, padY),
+        screenW + padX * 2.0f,
+        screenH + padY * 2.0f
+    };
+    DrawTexturePro(tex, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, tint);
 }
 
 GameRenderer RendererInit(void) {
@@ -34,9 +46,33 @@ GameRenderer RendererInit(void) {
     r.solarShader = LoadShader("assets/shaders/solar_aero.vs", "assets/shaders/solar_aero.fs");
     r.useSolarShader = (r.solarShader.id > 0);
 
+    r.coneModel = LoadModelFromMesh(GenMeshCone(1.0f, 1.0f, 8));
     r.cubeModel = LoadModelFromMesh(GenMeshCube(1.0f, 1.0f, 1.0f));
-    r.shipBody = LoadModelFromMesh(GenMeshCube(0.62f, 0.24f, 1.75f));
-    r.shipWing = LoadModelFromMesh(GenMeshCube(1.65f, 0.09f, 0.62f));
+    r.sphereModel = LoadModelFromMesh(GenMeshSphere(1.0f, 10, 10));
+
+    const char *skyPaths[SKY_PRESET_COUNT] = {
+        "assets/textures/bg_sunset.jpg",
+        "assets/textures/bg_himalaya.jpg",
+        "assets/textures/bg_clouds.jpg"
+    };
+    int firstLoaded = -1;
+    for (int i = 0; i < SKY_PRESET_COUNT; i++) {
+        if (FileExists(skyPaths[i])) {
+            Texture2D tex = LoadTexture(skyPaths[i]);
+            if (tex.id > 0) {
+                SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
+                r.skyTextures[i] = tex;
+                r.skyLoaded[i] = true;
+                if (firstLoaded < 0) firstLoaded = i;
+            }
+        }
+    }
+    r.activeSky = (firstLoaded >= 0) ? firstLoaded : 0;
+
+    if (FileExists("assets/models/jf17.glb")) {
+        r.jetModel = LoadModel("assets/models/jf17.glb");
+        r.hasExternalJet = (r.jetModel.meshCount > 0);
+    }
 
     if (r.useSolarShader) {
         r.locSunDir = GetShaderLocation(r.solarShader, "uSunDir");
@@ -44,90 +80,125 @@ GameRenderer RendererInit(void) {
         r.locFogColor = GetShaderLocation(r.solarShader, "uFogColor");
         r.locTime = GetShaderLocation(r.solarShader, "uTime");
 
-        Vector3 sunDir = Vector3Normalize((Vector3){ 0.45f, 0.85f, 0.35f });
+        Vector3 sunDir = Vector3Normalize((Vector3){ 0.15f, 0.28f, -0.95f });
         SetShaderValue(r.solarShader, r.locSunDir, &sunDir, SHADER_UNIFORM_VEC3);
+        ApplySkyFog(&r);
 
-        Vector3 fogCol = { 0.82f, 0.91f, 0.96f };
-        SetShaderValue(r.solarShader, r.locFogColor, &fogCol, SHADER_UNIFORM_VEC3);
-
+        r.coneModel.materials[0].shader = r.solarShader;
         r.cubeModel.materials[0].shader = r.solarShader;
-        r.shipBody.materials[0].shader = r.solarShader;
-        r.shipWing.materials[0].shader = r.solarShader;
+        r.sphereModel.materials[0].shader = r.solarShader;
     }
 
     return r;
 }
 
-void RendererResizeIfNeeded(GameRenderer *r) {
-    (void)r;
-}
+static void DrawProceduralJF17(GameRenderer *r, Vector3 pos, float roll, float pitch, float yaw, bool afterburner, float t) {
+    Matrix rot = MatrixRotateXYZ((Vector3){ pitch, yaw, roll });
+    Matrix base = MatrixMultiply(rot, MatrixTranslate(pos.x, pos.y, pos.z));
 
-static void DrawTrack(const GameRenderer *r, const GameWorld *world) {
-    float zScroll = fmodf(world->distance, SEGMENT_LENGTH);
-    float sideStep = (2.0f * PI) / (float)TRACK_SIDES;
-    float panelWidth = 2.0f * TRACK_RADIUS * sinf(sideStep * 0.5f) * 0.96f;
+    Color hullLight = (Color){ 174, 182, 192, 255 };
+    Color hullMid   = (Color){ 126, 134, 145, 255 };
+    Color darkGrey  = (Color){ 68, 76, 88, 255 };
+    Color canopyCol = (Color){ 24, 42, 68, 255 };
 
-    for (int s = -2; s < TRACK_SEGMENTS; s++) {
-        float segZ = -((float)s * SEGMENT_LENGTH) + zScroll;
-        int ringIndex = (int)(world->distance / SEGMENT_LENGTH) + s;
+    // Main fuselage
+    r->cubeModel.transform = MatrixMultiply(MatrixScale(0.78f, 0.46f, 4.6f), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullLight);
 
-        for (int i = 0; i < TRACK_SIDES; i++) {
-            float a = (float)i * sideStep;
-            Vector3 p = TrackSurfacePos(a, segZ, -0.18f);
-            float deg = (a * RAD2DEG) - 90.0f;
-            bool alt = ((ringIndex + i) % 2) == 0;
-            Color col = alt ? COLOR_TRACK_IVORY : (Color){ 238, 245, 252, 255 };
-            if ((ringIndex % 6) == 0) col = COLOR_TRACK_SLATE;
+    // Dorsal avionics spine
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.36f, 0.20f, 2.5f), MatrixTranslate(0.0f, 0.28f, 0.25f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullMid);
 
-            DrawModelEx(
-                r->cubeModel,
-                p,
-                (Vector3){ 0.0f, 0.0f, 1.0f },
-                deg,
-                (Vector3){ panelWidth, 0.34f, SEGMENT_LENGTH * 0.94f },
-                col
-            );
-        }
+    // Pointed radome nose cone
+    Matrix noseRot = MatrixMultiply(MatrixRotateX(-PI * 0.5f), MatrixTranslate(0.0f, 0.0f, -2.28f));
+    r->coneModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.40f, 1.60f, 0.40f), noseRot), base);
+    DrawModel(r->coneModel, (Vector3){ 0 }, 1.0f, darkGrey);
+
+    // Tinted bubble canopy
+    r->sphereModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.30f, 0.24f, 0.92f), MatrixTranslate(0.0f, 0.30f, -1.08f)), base);
+    DrawModel(r->sphereModel, (Vector3){ 0 }, 1.0f, canopyCol);
+
+    // Left & right side air intakes (DSI style)
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.28f, 0.34f, 1.6f), MatrixTranslate(-0.48f, -0.02f, -0.55f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullMid);
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.28f, 0.34f, 1.6f), MatrixTranslate(0.48f, -0.02f, -0.55f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullMid);
+
+    // Stepped delta wings (inner + outer sections)
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(2.9f, 0.08f, 1.85f), MatrixTranslate(0.0f, -0.04f, 0.35f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullLight);
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(4.8f, 0.07f, 0.95f), MatrixTranslate(0.0f, -0.04f, 0.85f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullLight);
+
+    // Wingtip missile rails
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.10f, 0.10f, 1.55f), MatrixTranslate(-2.42f, -0.03f, 0.72f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullMid);
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.10f, 0.10f, 1.55f), MatrixTranslate(2.42f, -0.03f, 0.72f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullMid);
+
+    // Horizontal stabilizers
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(2.6f, 0.06f, 0.78f), MatrixTranslate(0.0f, -0.02f, 2.02f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, hullMid);
+
+    // Vertical tail fin
+    r->cubeModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.09f, 1.28f, 1.22f), MatrixTranslate(0.0f, 0.76f, 1.72f)), base);
+    DrawModel(r->cubeModel, (Vector3){ 0 }, 1.0f, darkGrey);
+
+    // Exhaust nozzle ring
+    Matrix nozzleRot = MatrixMultiply(MatrixRotateX(PI * 0.5f), MatrixTranslate(0.0f, 0.0f, 2.15f));
+    r->coneModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.32f, 0.35f, 0.32f), nozzleRot), base);
+    DrawModel(r->coneModel, (Vector3){ 0 }, 1.0f, (Color){ 42, 46, 54, 255 });
+
+    // Afterburner plume (flush against nozzle at z = 2.30)
+    float pulse = 0.88f + sinf(t * 50.0f) * 0.12f;
+    float flameLen = afterburner ? (2.25f * pulse) : (0.85f * pulse);
+    Color flameOuter = afterburner ? (Color){ 255, 148, 32, 225 } : (Color){ 90, 185, 255, 185 };
+    Matrix flameRot = MatrixMultiply(MatrixRotateX(PI * 0.5f), MatrixTranslate(0.0f, 0.0f, 2.30f));
+
+    rlDisableDepthMask();
+    r->coneModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.26f, flameLen, 0.26f), flameRot), base);
+    DrawModel(r->coneModel, (Vector3){ 0 }, 1.0f, flameOuter);
+    if (afterburner) {
+        r->coneModel.transform = MatrixMultiply(MatrixMultiply(MatrixScale(0.14f, flameLen * 0.65f, 0.14f), flameRot), base);
+        DrawModel(r->coneModel, (Vector3){ 0 }, 1.0f, (Color){ 255, 244, 200, 245 });
     }
-}
+    rlEnableDepthMask();
 
-static void DrawCraft(const GameRenderer *r, float angle, float z, float bank, Color primary, Color trim) {
-    Vector3 pos = TrackSurfacePos(angle, z, 0.85f);
-    float rotDeg = (angle * RAD2DEG) - 90.0f + bank * 18.0f;
-    Vector3 axis = { 0.0f, 0.0f, 1.0f };
-
-    DrawModelEx(r->shipBody, pos, axis, rotDeg, (Vector3){ 1.0f, 1.0f, 1.0f }, primary);
-    DrawModelEx(r->shipWing, pos, axis, rotDeg, (Vector3){ 1.0f, 1.0f, 1.0f }, trim);
+    r->cubeModel.transform = MatrixIdentity();
+    r->coneModel.transform = MatrixIdentity();
+    r->sphereModel.transform = MatrixIdentity();
 }
 
 void RendererDraw(GameRenderer *r, const GameWorld *world) {
     int w = GetScreenWidth();
     int h = GetScreenHeight();
-    float speedRatio = Clamp((world->speed - PLAYER_BASE_SPEED) / (PLAYER_MAX_SPEED - PLAYER_BASE_SPEED), 0.0f, 1.0f);
-    float fov = 66.0f + speedRatio * 20.0f + (world->boostTimer > 0.0f ? 7.5f : 0.0f);
 
-    float shakeX = 0.0f;
-    float shakeY = 0.0f;
-    if (world->shakeTimer > 0.0f) {
-        float mag = world->shakeTimer * 0.55f;
-        shakeX = ((float)GetRandomValue(-100, 100) / 100.0f) * mag;
-        shakeY = ((float)GetRandomValue(-100, 100) / 100.0f) * mag;
+    // Press B to cycle between uploaded sky backdrops
+    if (IsKeyPressed(KEY_B)) {
+        for (int step = 1; step <= SKY_PRESET_COUNT; step++) {
+            int next = (r->activeSky + step) % SKY_PRESET_COUNT;
+            if (r->skyLoaded[next]) {
+                r->activeSky = next;
+                ApplySkyFog(r);
+                break;
+            }
+        }
     }
 
-    Vector3 inward = { -cosf(world->playerAngle), -sinf(world->playerAngle), 0.0f };
-    Vector3 shipPos = TrackSurfacePos(world->playerAngle, PLAYER_Z, 0.85f);
-    Vector3 camPos = Vector3Add(shipPos, Vector3Scale(inward, 2.35f));
-    camPos.z += 5.4f;
-    camPos.x += shakeX;
-    camPos.y += shakeY;
+    float speedNorm = Clamp((world->speedKmh - SPEED_MIN_KMH) / (SPEED_MAX_KMH - SPEED_MIN_KMH), 0.0f, 1.0f);
+    float fov = 62.0f + speedNorm * 16.0f + (world->afterburnerActive ? 5.0f : 0.0f);
 
-    Vector3 camTarget = Vector3Add(shipPos, Vector3Scale(inward, 0.75f));
-    camTarget.z -= 16.0f;
+    Vector3 camPos = world->camPos;
+    if (world->shakeTimer > 0.0f) {
+        float mag = world->shakeTimer * 0.7f;
+        camPos.x += ((float)GetRandomValue(-100, 100) / 100.0f) * mag;
+        camPos.y += ((float)GetRandomValue(-100, 100) / 100.0f) * mag;
+    }
 
     Camera3D cam = { 0 };
     cam.position = camPos;
-    cam.target = camTarget;
-    cam.up = Vector3Normalize(inward);
+    cam.target = world->camTarget;
+    cam.up = (Vector3){ sinf(world->bankAngle * 0.18f), cosf(world->bankAngle * 0.18f), 0.0f };
     cam.fovy = fov;
     cam.projection = CAMERA_PERSPECTIVE;
 
@@ -137,91 +208,95 @@ void RendererDraw(GameRenderer *r, const GameWorld *world) {
     }
 
     BeginDrawing();
-        ClearBackground(COLOR_SKY_AZURE);
-        DrawRectangleGradientV(0, 0, w, h, COLOR_SKY_AZURE, COLOR_SKY_PEACH);
+        ClearBackground(COLOR_SKY_TOP);
+
+        if (r->skyLoaded[r->activeSky]) {
+            float shiftX = -world->playerPos.x * 0.35f;
+            float shiftY = (world->playerPos.y - 24.0f) * 0.45f;
+            DrawTextureCover(r->skyTextures[r->activeSky], (float)w, (float)h, shiftX, shiftY, WHITE);
+            // Subtle upper deep-blue atmospheric wash to match high-altitude sky
+            if (r->activeSky == 0) {
+                DrawRectangleGradientV(0, 0, w, (int)(h * 0.42f), (Color){ 12, 48, 112, 130 }, (Color){ 12, 48, 112, 0 });
+            }
+        } else {
+            DrawRectangleGradientV(0, 0, w, (int)(h * 0.58f), COLOR_SKY_TOP, COLOR_SKY_MID);
+            DrawRectangleGradientV(0, (int)(h * 0.58f), w, h - (int)(h * 0.58f), COLOR_SKY_MID, COLOR_SKY_HORIZON);
+            int sunX = (int)(w * 0.55f);
+            int sunY = (int)(h * 0.56f);
+            DrawCircleGradient(sunX, sunY, (float)(h * 0.24f), (Color){ 255, 214, 130, 110 }, (Color){ 246, 162, 82, 0 });
+            DrawCircle(sunX, sunY, (float)(h * 0.042f), COLOR_SUN_CORE);
+        }
 
         BeginMode3D(cam);
-            DrawTrack(r, world);
+            // Himalayan mountain range
+            for (int i = 0; i < MAX_PEAKS; i++) {
+                const MountainPeak *p = &world->peaks[i];
+                DrawModelEx(r->coneModel, p->pos, (Vector3){ 0, 1, 0 }, 0.0f, (Vector3){ p->radius, p->height, p->radius }, COLOR_PEAK_ROCK);
+                Vector3 snowPos = { p->pos.x, p->pos.y + p->height * p->snowLine, p->pos.z };
+                float snowScale = 1.0f - p->snowLine;
+                DrawModelEx(r->coneModel, snowPos, (Vector3){ 0, 1, 0 }, 0.0f, (Vector3){ p->radius * snowScale * 1.02f, p->height * snowScale * 1.02f, p->radius * snowScale * 1.02f }, COLOR_PEAK_SNOW);
+            }
 
+            // Open-world aviation obstacles
             for (int i = 0; i < MAX_OBSTACLES; i++) {
                 const Obstacle *o = &world->obstacles[i];
                 if (!o->active) continue;
-                Vector3 pos = TrackSurfacePos(o->angle, o->z, o->height * 0.5f);
-                float deg = (o->angle * RAD2DEG) - 90.0f;
-                DrawModelEx(
-                    r->cubeModel,
-                    pos,
-                    (Vector3){ 0.0f, 0.0f, 1.0f },
-                    deg,
-                    (Vector3){ o->width, o->height, 1.45f },
-                    COLOR_OBSTACLE_CORAL
-                );
+                if (o->type == OBS_SPIRE) {
+                    DrawModelEx(r->coneModel, (Vector3){ o->pos.x, o->pos.y - o->size.y * 0.5f, o->pos.z }, (Vector3){ 0, 1, 0 }, 0.0f, (Vector3){ o->size.x * 0.7f, o->size.y, o->size.z * 0.7f }, (Color){ 58, 66, 82, 255 });
+                    DrawSphere((Vector3){ o->pos.x, o->pos.y + o->size.y * 0.5f, o->pos.z }, 0.95f, COLOR_HAZARD_RED);
+                } else {
+                    DrawModelEx(r->sphereModel, o->pos, (Vector3){ 0, 1, 0 }, 0.0f, (Vector3){ 2.6f, 2.6f, 2.6f }, COLOR_HAZARD_AMBER);
+                    DrawLine3D(o->pos, (Vector3){ o->pos.x, -25.0f, o->pos.z }, (Color){ 200, 210, 225, 160 });
+                }
             }
 
-            for (int i = 0; i < MAX_BOOSTS; i++) {
-                const BoostPad *b = &world->boosts[i];
-                if (!b->active) continue;
-                Vector3 pos = TrackSurfacePos(b->angle, b->z, 0.25f);
-                float deg = (b->angle * RAD2DEG) - 90.0f;
-                DrawModelEx(
-                    r->cubeModel,
-                    pos,
-                    (Vector3){ 0.0f, 0.0f, 1.0f },
-                    deg,
-                    (Vector3){ 2.1f, 0.22f, 3.6f },
-                    COLOR_BOOST_GOLD
-                );
+            // Atmospheric clouds (depth-write off so they never clip geometry)
+            rlDisableDepthMask();
+            Color cloudTint = (r->activeSky == 0) ? (Color){ 252, 232, 212, 200 } : (Color){ 246, 250, 255, 200 };
+            for (int i = 0; i < MAX_CLOUDS; i++) {
+                const CloudPuff *c = &world->clouds[i];
+                Color col = cloudTint;
+                col.a = (unsigned char)(c->alpha * 165.0f);
+                DrawModelEx(r->sphereModel, c->pos, (Vector3){ 0, 1, 0 }, 0.0f, c->scale, col);
             }
+            rlEnableDepthMask();
 
-            bool ghostValid = false;
-            float ghostAngle = SampleGhostAngle(world, world->distance + 11.0f, &ghostValid);
-            if (ghostValid && world->state == STATE_PLAYING) {
-                DrawCraft(r, ghostAngle, -11.0f, 0.0f, COLOR_GHOST_BLUE, (Color){ 248, 250, 252, 120 });
-            }
-
+            // JF-17 Thunder aircraft
             if (world->state != STATE_CRASHED) {
-                DrawCraft(r, world->playerAngle, PLAYER_Z, world->bankAngle, COLOR_SHIP_COBALT, COLOR_TRACK_IVORY);
+                float vib = (world->afterburnerActive ? 0.055f : 0.018f) * sinf(world->elapsed * 55.0f);
+                Vector3 jetPos = { world->playerPos.x, world->playerPos.y + vib, world->playerPos.z };
+
+                if (r->hasExternalJet) {
+                    r->jetModel.transform = MatrixRotateXYZ((Vector3){ world->pitchAngle, world->yawAngle + PI, world->bankAngle });
+                    DrawModel(r->jetModel, jetPos, 0.35f, WHITE);
+                } else {
+                    DrawProceduralJF17(r, jetPos, world->bankAngle, world->pitchAngle, world->yawAngle, world->afterburnerActive, world->elapsed);
+                }
             }
 
+            // Explosion particles
             for (int i = 0; i < MAX_PARTICLES; i++) {
                 const Particle *p = &world->particles[i];
                 if (!p->active) continue;
-                float alpha = Clamp(p->life / p->maxLife, 0.0f, 1.0f);
                 Color c = p->color;
-                c.a = (unsigned char)(alpha * 255.0f);
+                c.a = (unsigned char)(Clamp(p->life / p->maxLife, 0.0f, 1.0f) * 255.0f);
                 DrawCube(p->pos, p->size, p->size, p->size, c);
-            }
-
-            for (int i = 0; i < MAX_SPEED_LINES; i++) {
-                const SpeedLine *sl = &world->speedLines[i];
-                Vector3 p1 = TrackSurfacePos(sl->angle, sl->z, 3.4f);
-                Vector3 p2 = TrackSurfacePos(sl->angle, sl->z - sl->length, 3.4f);
-                DrawLine3D(p1, p2, (Color){ 255, 255, 255, 165 });
             }
         EndMode3D();
 
-        if (world->nearMissFlash > 0.01f) {
-            unsigned char flashA = (unsigned char)(Clamp(world->nearMissFlash, 0.0f, 1.0f) * 75.0f);
-            DrawRectangle(0, 0, w, h, (Color){ 245, 158, 11, flashA });
-        }
-
 #if !defined(PLATFORM_WEB)
-        DrawText(TextFormat("SCORE %d", (int)world->score), 28, 22, 28, (Color){ 15, 23, 42, 255 });
-        DrawText(TextFormat("x%d  |  %d KM/H", world->multiplier, (int)(world->speed * 4.2f)), 28, 56, 20, (Color){ 15, 23, 42, 255 });
-        if (world->state == STATE_TITLE) {
-            DrawText("HELIODRIFT - PRESS SPACE", w / 2 - 210, h / 2 - 20, 32, (Color){ 15, 23, 42, 255 });
-        } else if (world->state == STATE_CRASHED) {
-            DrawText("SHATTERED - PRESS SPACE TO INSTANT RESTART", w / 2 - 290, h / 2 - 20, 26, (Color){ 15, 23, 42, 255 });
-        }
+        DrawText(TextFormat("%d KM/H", (int)(world->displaySpeedKmh + 0.5f)), w - 190, h - 54, 28, (Color){ 34, 211, 238, 255 });
 #endif
     EndDrawing();
 }
 
 void RendererUnload(GameRenderer *r) {
-    UnloadModel(r->cubeModel);
-    UnloadModel(r->shipBody);
-    UnloadModel(r->shipWing);
-    if (r->useSolarShader) {
-        UnloadShader(r->solarShader);
+    for (int i = 0; i < SKY_PRESET_COUNT; i++) {
+        if (r->skyLoaded[i]) UnloadTexture(r->skyTextures[i]);
     }
+    if (r->hasExternalJet) UnloadModel(r->jetModel);
+    UnloadModel(r->coneModel);
+    UnloadModel(r->cubeModel);
+    UnloadModel(r->sphereModel);
+    if (r->useSolarShader) UnloadShader(r->solarShader);
 }
