@@ -20,12 +20,13 @@ void main() {
     vec3 v = normalize(uCameraPos - fragPosition);
 
     float diff = max(dot(n, l), 0.0);
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 2.6) * 0.28;
-    vec3 sunlit = base.rgb * (0.64 + diff * 0.44) + vec3(1.0, 0.96, 0.88) * rim;
+    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.0) * 0.35;
+    vec3 sunTint = vec3(1.0, 0.82, 0.58);
+    vec3 lit = base.rgb * (0.48 + diff * 0.62 * sunTint) + sunTint * rim;
 
     float dist = length(uCameraPos - fragPosition);
-    float fogFactor = clamp((dist - 55.0) / 185.0, 0.0, 1.0);
-    vec3 finalCol = mix(sunlit, uFogColor, fogFactor * fogFactor);
+    float fogFactor = clamp((dist - 120.0) / 380.0, 0.0, 1.0);
+    vec3 finalCol = mix(lit, uFogColor, fogFactor * fogFactor);
 
     gl_FragColor = vec4(finalCol, base.a);
 }
