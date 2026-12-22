@@ -1,9 +1,7 @@
-#include "raylib.h"
-#include "config.h"
-#include "types.h"
 #include "game.h"
 #include "renderer.h"
 #include "audio_gen.h"
+#include "storage.h"
 
 #if defined(PLATFORM_WEB)
 #include <emscripten/emscripten.h>
@@ -19,32 +17,41 @@ EM_JS(int, js_get_backing_height, (void), {
 });
 #endif
 
-static GameWorld gWorld;
-static GameRenderer gRenderer;
-static AudioBank gAudio;
+static GameWorld world;
+static GameRenderer renderer;
+static GameAudio audio;
+static bool audioUnlocked = false;
 
 static void UpdateDrawFrame(void) {
 #if defined(PLATFORM_WEB)
-    int targetW = js_get_backing_width();
-    int targetH = js_get_backing_height();
-    if (targetW > 0 && targetH > 0 && (targetW != GetScreenWidth() || targetH != GetScreenHeight())) {
-        SetWindowSize(targetW, targetH);
+    int tw = js_get_backing_width();
+    int th = js_get_backing_height();
+    if (tw > 0 && th > 0 && (tw != GetScreenWidth() || th != GetScreenHeight())) {
+        SetWindowSize(tw, th);
     }
 #endif
 
-    RendererResizeIfNeeded(&gRenderer);
-    GameUpdate(&gWorld, &gAudio, GetFrameTime());
-    RendererDraw(&gRenderer, &gWorld);
+    float dt = GetFrameTime();
+    GameUpdate(&world, dt);
+
+    if (!audioUnlocked && (GetKeyPressed() != 0 || IsMouseButtonPressed(MOUSE_BUTTON_LEFT) || world.state == STATE_PLAYING)) {
+        AudioSystemUnlockAndStart(&audio);
+        audioUnlocked = true;
+    }
+
+    AudioSystemUpdate(&audio, &world, dt);
+    BridgeUpdateHUD(&world);
+    RendererDraw(&renderer, &world);
 }
 
 int main(void) {
     SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
-    InitWindow(SCREEN_WIDTH, SCREEN_HEIGHT, "HELIODRIFT");
-    SetTargetFPS(TARGET_FPS);
+    InitWindow(1280, 720, "HELIODRIFT // JF-17 THUNDER");
+    SetTargetFPS(60);
 
-    gAudio = AudioGenInit();
-    gRenderer = RendererInit();
-    GameInit(&gWorld);
+    GameInit(&world);
+    renderer = RendererInit();
+    audio = AudioSystemInit();
 
 #if defined(PLATFORM_WEB)
     emscripten_set_main_loop(UpdateDrawFrame, 0, 1);
@@ -54,8 +61,8 @@ int main(void) {
     }
 #endif
 
-    RendererUnload(&gRenderer);
-    AudioGenUnload(&gAudio);
+    AudioSystemUnload(&audio);
+    RendererUnload(&renderer);
     CloseWindow();
     return 0;
 }
